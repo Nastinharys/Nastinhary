@@ -7,6 +7,7 @@
 <meta name="description" content="nastinhary — персональная система изучения лексики">
 <link rel="manifest" href="manifest.webmanifest">
 <title>nastinhary</title>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <style>
 :root{--pink:#e889a7;--pink-dark:#c95e82;--pink-soft:#fff1f5;--pink-mid:#f8dce6;--ink:#252329;--muted:#77747b;--line:#eeeaf0;--white:#fff;--shadow:0 2px 12px rgba(50,30,40,.035);--radius:18px}
 *{box-sizing:border-box}body{margin:0;background:#fff;color:var(--ink);font-family:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}
@@ -31,6 +32,13 @@
 <script>
 const navItems=[['home','⌂','Главная'],['dictionaries','▤','Словари'],['practice','☑','Практика'],['stats','▥','Статистика'],['import','⇧','Импорт'],['materials','▱','Материалы'],['settings','⚙','Настройки']];
 let current='home', selectedMode='typing', currentDeck='Português B2', exerciseIndex=0, importedWords=[];
+// Supabase: вставим публичный Publishable key из настроек проекта перед публикацией.
+const SUPABASE_URL = 'https://wkwrrnxaogamncismbbf.supabase.co';
+const SUPABASE_PUBLISHABLE_KEY = 'PASTE_SUPABASE_PUBLISHABLE_KEY_HERE';
+let supabaseClient = null, signedInUser = null, cloudReady = false;
+if (window.supabase && SUPABASE_PUBLISHABLE_KEY !== 'PASTE_SUPABASE_PUBLISHABLE_KEY_HERE') {
+  supabaseClient = window.supabase.createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY);
+}
 let decks=JSON.parse(localStorage.getItem('nh_decks')||'null')||[
 {name:'Português B2',lang:'Португальский',level:'B2',count:428,progress:72,words:[['consciente','осознанный','Ela é uma pessoa consciente.'],['desenvolvimento','развитие','O desenvolvimento exige tempo.'],['abordagem','подход','Essa abordagem é interessante.']]},
 {name:'Русский язык (A2)',lang:'Русский',level:'A2',count:316,progress:58,words:[['окружающий','surrounding / окружающий','Окружающий мир меняется.'],['впечатление','impressão','Какое впечатление?']]},
@@ -38,7 +46,36 @@ let decks=JSON.parse(localStorage.getItem('nh_decks')||'null')||[
 {name:'История языка',lang:'Русский',level:'C1',count:96,progress:46,words:[['редукция','redução','Редукция гласных.']]},
 {name:'Академическая лексика',lang:'Смешанный',level:'C1',count:154,progress:69,words:[['hypothesis','гипотеза','The hypothesis is plausible.']]}
 ];
-function save(){localStorage.setItem('nh_decks',JSON.stringify(decks))}
+function save(){localStorage.setItem('nh_decks',JSON.stringify(decks)); if(signedInUser) saveCloudData()}
+async function signInGitHub(){
+ if(!supabaseClient){alert('Сначала нужно вставить Publishable key Supabase в настройки приложения.');return}
+ const {error}=await supabaseClient.auth.signInWithOAuth({provider:'github',options:{redirectTo:location.origin}});
+ if(error) alert('Не удалось войти: '+error.message);
+}
+async function signOutApp(){if(!supabaseClient)return;const {error}=await supabaseClient.auth.signOut();if(error)alert(error.message);else{signedInUser=null;cloudReady=false;settingsPage(document.getElementById('view'))}}
+async function saveCloudData(){
+ if(!supabaseClient||!signedInUser)return;
+ const {error}=await supabaseClient.from('user_data').upsert({user_id:signedInUser.id,decks:decks,updated_at:new Date().toISOString()});
+ if(error) console.error('Cloud save failed:',error.message);
+}
+async function loadCloudData(){
+ if(!supabaseClient||!signedInUser)return;
+ const {data,error}=await supabaseClient.from('user_data').select('decks').eq('user_id',signedInUser.id).maybeSingle();
+ if(error){alert('Ошибка загрузки облачных данных: '+error.message);return}
+ if(data && Array.isArray(data.decks)){decks=data.decks;localStorage.setItem('nh_decks',JSON.stringify(decks))}
+ else await saveCloudData();
+ cloudReady=true;showPage(current);
+}
+async function initSupabaseAuth(){
+ if(!supabaseClient)return;
+ const {data:{session}}=await supabaseClient.auth.getSession();
+ if(session?.user){signedInUser=session.user;await loadCloudData()}
+ supabaseClient.auth.onAuthStateChange((_event,session)=>{
+   if(session?.user){signedInUser=session.user;setTimeout(loadCloudData,0)}
+   else{signedInUser=null;cloudReady=false}
+ });
+}
+
 function nav(){let html=navItems.map(([id,ic,t])=>`<button class="${current===id?'active':''}" onclick="showPage('${id}')"><span class="ico">${ic}</span>${t}</button>`).join('');document.getElementById('sideNav').innerHTML=html;document.getElementById('mobileNav').innerHTML=navItems.slice(0,5).map(([id,ic,t])=>`<button class="${current===id?'active':''}" onclick="showPage('${id}')"><span>${ic}</span>${t}</button>`).join('')}
 function showPage(id){current=id;nav();let titles={home:'Добро пожаловать!',dictionaries:'Словари',practice:'Практика',stats:'Статистика',import:'Импорт материалов',materials:'Материалы',settings:'Настройки'};document.getElementById('pageTitle').textContent=titles[id];let v=document.getElementById('view');({home:home,dictionaries:dictionaryPage,practice:practicePage,stats:statsPage,import:importPage,materials:materialsPage,settings:settingsPage})[id](v)}
 function home(v){v.innerHTML=`<div class="grid stats">
@@ -65,9 +102,10 @@ function statsPage(v){v.innerHTML=`<div class="pagehead"><div><h2>Статист
 function importPage(v){v.innerHTML=`<div class="pagehead"><div><h2>Импорт материалов</h2><span class="muted">Добавляй слова из любого источника</span></div></div><div class="panel"><div class="upload"><div style="font-size:34px;color:var(--pink)">⇧</div><h2>Загрузи файл, фото или вставь текст</h2><p class="muted">Поддерживаются изображения, PDF, Excel, CSV и TXT</p><input type="file" id="fileInput" accept="image/*,.pdf,.xlsx,.xls,.csv,.txt" multiple><p class="notice">В этой первой версии файлы выбираются локально; автоматическое распознавание и ИИ-обработка будут подключены на следующем этапе.</p></div><div class="quick"><button onclick="document.getElementById('fileInput').click()"><span>▧</span>Фото / файл</button><button onclick="importText()"><span>▤</span>Текст</button><button onclick="importText()"><span>▦</span>Таблица</button><button onclick="importText()"><span>✧</span>ИИ-разбор</button></div></div><div class="panel" style="margin-top:16px"><h2>Куда добавить?</h2><select class="field" id="importDeck">${decks.map(d=>`<option>${d.name}</option>`).join('')}</select></div>`}
 function importText(){let t=prompt('Вставь слова: по одному на строку или в формате слово — перевод');if(!t)return;let d=decks.find(x=>x.name===(document.getElementById('importDeck')?.value||decks[0].name));t.split('\n').map(x=>x.trim()).filter(Boolean).forEach(line=>{let p=line.split(/[—–;,\t]/);d.words.push([p[0]?.trim()||line,p[1]?.trim()||'',p[2]?.trim()||'']);d.count++});save();alert('Добавлено слов: '+t.split('\n').filter(x=>x.trim()).length);showPage('dictionaries')}
 function materialsPage(v){v.innerHTML=`<div class="pagehead"><div><h2>Материалы</h2><span class="muted">Твои источники, заметки и учебные документы</span></div><button class="btn" onclick="showPage('import')">＋ Добавить материал</button></div><div class="panel"><h2>Библиотека материалов</h2><p class="muted">Здесь будут храниться загруженные страницы, конспекты, документы и связанные с ними словари.</p><div class="upload">Пока материалов нет. Добавь первый файл через раздел «Импорт».</div></div>`}
-function settingsPage(v){v.innerHTML=`<div class="pagehead"><div><h2>Настройки</h2><span class="muted">Настрой nastinhary под себя</span></div></div><div class="panel"><div class="tabs"><button class="tab active">Общие</button><button class="tab" onclick="document.getElementById('voice').scrollIntoView({behavior:'smooth'})">Обучение</button><button class="tab" onclick="document.getElementById('voice').scrollIntoView({behavior:'smooth'})">Озвучка</button><button class="tab">Аккаунт</button><button class="tab">Синхронизация</button></div><div class="setting"><div><b>Язык интерфейса</b><div class="muted">Язык меню приложения</div></div><select class="field" style="width:170px"><option>Русский</option><option>Português</option><option>English</option></select></div><div class="setting" id="voice"><div><b>Голос для португальского</b><div class="muted">Пока используется системный голос браузера</div></div><select class="field" style="width:190px"><option>Português (Brasil)</option></select></div><div class="setting"><div><b>Голос для русского</b><div class="muted">Доступные голоса зависят от устройства</div></div><select class="field" style="width:190px"><option>Русский</option></select></div><div class="setting"><div><b>Скорость речи</b><div class="muted">Текущая скорость: <span id="rateLabel">1.0×</span></div></div><input type="range" min=".65" max="1.25" step=".05" value="${localStorage.getItem('nh_rate')||1}" oninput="localStorage.setItem('nh_rate',this.value);document.getElementById('rateLabel').textContent=Number(this.value).toFixed(2)+'×'"></div><div class="setting"><div><b>Автовоспроизведение аудио</b><div class="muted">Проигрывать слово автоматически</div></div><input class="switch" type="checkbox"></div><div class="setting"><div><b>Показывать транскрипцию</b><div class="muted">Фонетическая подсказка</div></div><input class="switch" type="checkbox"></div><div class="setting"><div><b>Озвучивать примеры</b><div class="muted">Читать предложения целиком</div></div><input class="switch" type="checkbox" checked></div></div><div class="panel" style="margin-top:16px"><h2>Аккаунт и облачная синхронизация</h2><p class="muted">В этой версии данные сохраняются в браузере на текущем устройстве. Для входа, облачного хранения и синхронизации подключим Supabase на следующем этапе.</p><button class="btn secondary" onclick="exportData()">Экспортировать мои данные</button></div>`}
+function settingsPage(v){v.innerHTML=`<div class="pagehead"><div><h2>Настройки</h2><span class="muted">Настрой nastinhary под себя</span></div></div><div class="panel"><div class="tabs"><button class="tab active">Общие</button><button class="tab" onclick="document.getElementById('voice').scrollIntoView({behavior:'smooth'})">Обучение</button><button class="tab" onclick="document.getElementById('voice').scrollIntoView({behavior:'smooth'})">Озвучка</button><button class="tab">Аккаунт</button><button class="tab">Синхронизация</button></div><div class="setting"><div><b>Язык интерфейса</b><div class="muted">Язык меню приложения</div></div><select class="field" style="width:170px"><option>Русский</option><option>Português</option><option>English</option></select></div><div class="setting" id="voice"><div><b>Голос для португальского</b><div class="muted">Пока используется системный голос браузера</div></div><select class="field" style="width:190px"><option>Português (Brasil)</option></select></div><div class="setting"><div><b>Голос для русского</b><div class="muted">Доступные голоса зависят от устройства</div></div><select class="field" style="width:190px"><option>Русский</option></select></div><div class="setting"><div><b>Скорость речи</b><div class="muted">Текущая скорость: <span id="rateLabel">1.0×</span></div></div><input type="range" min=".65" max="1.25" step=".05" value="${localStorage.getItem('nh_rate')||1}" oninput="localStorage.setItem('nh_rate',this.value);document.getElementById('rateLabel').textContent=Number(this.value).toFixed(2)+'×'"></div><div class="setting"><div><b>Автовоспроизведение аудио</b><div class="muted">Проигрывать слово автоматически</div></div><input class="switch" type="checkbox"></div><div class="setting"><div><b>Показывать транскрипцию</b><div class="muted">Фонетическая подсказка</div></div><input class="switch" type="checkbox"></div><div class="setting"><div><b>Озвучивать примеры</b><div class="muted">Читать предложения целиком</div></div><input class="switch" type="checkbox" checked></div></div><div class="panel" style="margin-top:16px"><h2>Аккаунт и облачная синхронизация</h2><p class="muted">${signedInUser?'Вход выполнен: '+(signedInUser.email||signedInUser.user_metadata?.user_name||'GitHub аккаунт'):'Войди через GitHub, чтобы синхронизировать словари между устройствами.'}</p><div class="actions"><button class="btn" onclick="signInGitHub()" ${signedInUser?'disabled':''}>Войти через GitHub</button><button class="btn secondary" onclick="signOutApp()" ${signedInUser?'':'disabled'}>Выйти</button><button class="btn secondary" onclick="exportData()">Экспортировать мои данные</button></div><p class="notice" style="margin-top:12px">${!supabaseClient?'Подключение почти готово: осталось добавить публичный ключ Supabase в файл приложения.':signedInUser?(cloudReady?'Облачная синхронизация подключена.':'Подключаем облачные данные…'):'После входа словари будут сохраняться в облаке.'}</p></div>`}
 function exportData(){let blob=new Blob([JSON.stringify(decks,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='nastinhary-backup.json';a.click();URL.revokeObjectURL(a.href)}
 showPage('home');
+initSupabaseAuth();
 if('serviceWorker'in navigator && location.protocol.startsWith('http'))window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));
 </script>
 </body>
