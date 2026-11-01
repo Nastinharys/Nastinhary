@@ -1,0 +1,9 @@
+{
+  "name": "nastinhary — Personal Learning System",
+  "short_name": "nastinhary",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "description": "Персональная система изучения лексики"
+}
