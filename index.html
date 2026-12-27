@@ -551,8 +551,7 @@ const FIREBASE_CONFIG = {
     firebase.auth().signInWithPopup(provider).catch(e=>{
       console.warn(e);
       // На некоторых телефонах всплывающее окно блокируется — пробуем переходом
-      if(e && (e.code==='auth/popup-blocked' || e.code==='auth/operation-not-supported-in-this-environment')){
-        firebase.auth().signInWithRedirect(provider);
+      if(false){
       } else {
         renderBox('Вход не получился: ' + (e && e.message ? e.message : 'ошибка'));
       }
