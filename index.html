@@ -301,11 +301,11 @@ let deckIdx=0,editIdx=null,activeDeckI=0,exMode='typing';
 async function hashPw(s){if(window.crypto&&crypto.subtle){let b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('nh:'+s));return[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('')}let x=5381;for(const c of 'nh:'+s)x=((x*33)^c.charCodeAt(0))>>>0;return'd'+x}
 let lockKey='lock.enter';
 function setLockMsg(k){lockKey=k}
-function initLock(){let L=$('lock');if(sessionStorage.getItem('nh_ok')){L.classList.add('hidden');return}let e=$('lockEmail');if(e)e.focus()}
-function nhGuest(){sessionStorage.setItem('nh_ok','1');$('lock').classList.add('hidden')}
-async function unlock(){let p=$('lockPw').value,st=localStorage.getItem('nh_pw'),m=$('lockMsg');if(!st){if(p.length<4){setLockMsg('lock.min');return}if(p!==$('lockPw2').value){setLockMsg('lock.mismatch');return}localStorage.setItem('nh_pw',await hashPw(p))}else if(await hashPw(p)!==st){setLockMsg('lock.wrong');return}sessionStorage.setItem('nh_ok','1');$('lock').classList.add('hidden');$('lockPw').value=''}
+function initLock(){let L=$('lock');if(localStorage.getItem('nh_ok')){L.classList.add('hidden');return}let e=$('lockEmail');if(e)e.focus()}
+function nhGuest(){localStorage.setItem('nh_ok','1');$('lock').classList.add('hidden')}
+async function unlock(){let p=$('lockPw').value,st=localStorage.getItem('nh_pw'),m=$('lockMsg');if(!st){if(p.length<4){setLockMsg('lock.min');return}if(p!==$('lockPw2').value){setLockMsg('lock.mismatch');return}localStorage.setItem('nh_pw',await hashPw(p))}else if(await hashPw(p)!==st){setLockMsg('lock.wrong');return}localStorage.setItem('nh_ok','1');$('lock').classList.add('hidden');$('lockPw').value=''}
 async function changePw(){let p=prompt(tt('set.newpw'));if(!p||p.length<4)return;localStorage.setItem('nh_pw',await hashPw(p));alert(tt('set.pwdone'))}
-function lockNow(){sessionStorage.removeItem('nh_ok');location.reload()}
+function lockNow(){localStorage.removeItem('nh_ok');location.reload()}
 function newDeck(){$('dlg').showModal()}
 function createDeck(ev){ev.preventDefault();let f=ev.target;decks.push({name:f.dn.value.trim(),lang:f.dl.value,level:f.dv.value.trim()||'Любой',count:0,progress:0,words:[]});save();f.reset();$('dlg').close();dictionaryPage($('view'))}
 function openDeck(i){let d=decks[i];currentDeck=d.name;deckIdx=i;editIdx=null;let v=$('view');let rowsHtml=d.words.map((w,j)=>wordRow(i,w,j)).join('');
@@ -693,7 +693,7 @@ const FIREBASE_CONFIG = {
   }
   function authDone(where){
     if(where==='lock'){
-      try{ sessionStorage.setItem('nh_ok','1'); }catch(e){}
+      try{ localStorage.setItem('nh_ok','1'); }catch(e){}
       const L=document.getElementById('lock'); if(L) L.classList.add('hidden');
     }
   }
@@ -719,17 +719,19 @@ const FIREBASE_CONFIG = {
       .then(()=>renderBox('Письмо для сброса пароля отправлено на ' + f.email.trim()))
       .catch(e=>authError(null,e));
   };
-  window.nhSignOut = function(){ if(configured) firebase.auth().signOut(); };
+  window.nhSignOut = function(){ try{ localStorage.removeItem('nh_ok'); }catch(e){} if(configured) firebase.auth().signOut().then(()=>location.reload()); };
 
   if(!configured){ renderBox(); return; }
   try{
     firebase.initializeApp(FIREBASE_CONFIG);
+    try{ firebase.auth().setPersistence(firebase.auth.Auth.Persistence.LOCAL); }catch(e){}
     db = firebase.firestore();
     db.enablePersistence({synchronizeTabs:true}).catch(e=>console.warn('offline cache', e));
     firebase.auth().onAuthStateChanged(async u=>{
       user = u;
       if(unsub){ unsub(); unsub=null; }
       if(!u){ renderBox(); return; }
+      try{ localStorage.setItem('nh_ok','1'); const L=document.getElementById('lock'); if(L) L.classList.add('hidden'); }catch(e){}
       renderBox('Загружаю данные из облака…');
       const ref = db.collection('users').doc(u.uid);
       try{
