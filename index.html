@@ -23,7 +23,7 @@
 </style>
 </head>
 <body>
-<div id="lock"><div class="lockbox"><div class="brand"><span class="brandmark">♧</span>nastinhary</div><div class="lockprefs"><select class="field" id="lockLang" onchange="setLang(this.value)" aria-label="Language"></select><div class="swatches"></div></div><p class="muted" id="lockMsg"></p><input class="field" type="password" id="lockPw" data-i18n-ph="lock.pw" onkeydown="if(event.key==='Enter')unlock()"><input class="field hidden" type="password" id="lockPw2" data-i18n-ph="lock.pw2" onkeydown="if(event.key==='Enter')unlock()"><button class="btn" id="lockBtn" onclick="unlock()"></button><button class="btn secondary" style="width:100%;margin-top:10px" onclick="nhSignIn()">Войти через Google</button></div></div>
+<div id="lock"><div class="lockbox"><div class="brand"><span class="brandmark">♧</span>nastinhary</div><div class="lockprefs"><select class="field" id="lockLang" onchange="setLang(this.value)" aria-label="Language"></select><div class="swatches"></div></div><p class="muted" id="lockMsg"></p><input class="field" type="password" id="lockPw" data-i18n-ph="lock.pw" onkeydown="if(event.key==='Enter')unlock()"><input class="field hidden" type="password" id="lockPw2" data-i18n-ph="lock.pw2" onkeydown="if(event.key==='Enter')unlock()"><button class="btn" id="lockBtn" onclick="unlock()"></button><div style="margin-top:18px;border-top:1px solid var(--line,#ddd);padding-top:14px"><p class="muted" style="margin:0 0 8px">Облачный вход: слова и прогресс на любом устройстве</p><input class="field" type="email" id="lockEmail" placeholder="Email" autocomplete="email"><input class="field" type="password" id="lockCloudPw" placeholder="Пароль (минимум 6 символов)" autocomplete="current-password" style="margin-top:8px"><div style="display:flex;gap:8px;margin-top:10px"><button class="btn secondary" style="flex:1" onclick="nhEmailSignIn('lock')">Войти</button><button class="btn secondary" style="flex:1" onclick="nhEmailRegister('lock')">Регистрация</button></div><p class="muted" id="lockCloudMsg" style="margin:8px 0 0"></p></div></div></div>
 <dialog id="dlg"><form onsubmit="createDeck(event)" class="panel" style="border:0;min-width:min(340px,80vw);display:grid;gap:12px"><h2 data-i18n="dlg.new"></h2><input class="field" name="dn" required data-i18n-ph="dlg.name"><select class="field" name="dl"></select><input class="field" name="dv" data-i18n-ph="dlg.level"><div class="actions"><button class="btn" data-i18n="dlg.create"></button><button type="button" class="btn secondary" onclick="$('dlg').close()" data-i18n="dlg.cancel"></button></div></form></dialog>
 <div class="app">
 <aside class="sidebar">
@@ -491,8 +491,12 @@ const FIREBASE_CONFIG = {
         '<br>' + (msg||'Синхронизация включена') + '</p>' +
         '<button class="btn soft small" onclick="nhSignOut()">Выйти</button>';
     } else {
-      b.innerHTML = '<p class="muted" style="margin:0 0 8px">Войди через Google, чтобы слова и прогресс сохранялись на любом устройстве.</p>' +
-        '<button class="btn small" onclick="nhSignIn()">Войти через Google</button>' +
+      b.innerHTML = '<p class="muted" style="margin:0 0 8px">Войди по email, чтобы слова и прогресс сохранялись на любом устройстве.</p>' +
+        '<input class="field" type="email" id="cloudEmail" placeholder="Email" autocomplete="email" style="margin-bottom:8px">' +
+        '<input class="field" type="password" id="cloudPw" placeholder="Пароль (минимум 6 символов)" autocomplete="current-password" style="margin-bottom:8px">' +
+        '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="nhEmailSignIn()">Войти</button>' +
+        '<button class="btn soft small" onclick="nhEmailRegister()">Регистрация</button></div>' +
+        '<p class="muted" style="margin:8px 0 0"><a href="#" onclick="nhResetPw();return false">Забыли пароль?</a></p>' +
         (msg ? '<p class="muted" style="margin:8px 0 0">'+msg+'</p>' : '');
     }
   }
@@ -545,17 +549,57 @@ const FIREBASE_CONFIG = {
     }, 800);
   };
 
-  window.nhSignIn = function(){
+  function authFields(where){
+    if(where==='lock') return {email:(document.getElementById('lockEmail')||{}).value||'', pw:(document.getElementById('lockCloudPw')||{}).value||'', msg:document.getElementById('lockCloudMsg')};
+    return {email:(document.getElementById('cloudEmail')||{}).value||'', pw:(document.getElementById('cloudPw')||{}).value||'', msg:null};
+  }
+  function authSay(where, text){
+    const f = authFields(where);
+    if(f.msg) f.msg.textContent = text; else renderBox(text);
+  }
+  function authError(where, e){
+    const code = e && e.code ? e.code : '';
+    const texts = {
+      'auth/invalid-email':'Проверь email, он введён с ошибкой.',
+      'auth/missing-password':'Введи пароль.',
+      'auth/weak-password':'Пароль слишком короткий, нужно минимум 6 символов.',
+      'auth/email-already-in-use':'Такой email уже зарегистрирован — нажми «Войти».',
+      'auth/user-not-found':'Такого email ещё нет — нажми «Регистрация».',
+      'auth/wrong-password':'Неверный пароль.',
+      'auth/invalid-credential':'Неверный email или пароль. Если аккаунта ещё нет — нажми «Регистрация».',
+      'auth/too-many-requests':'Слишком много попыток, подожди немного.',
+      'auth/network-request-failed':'Нет связи с интернетом, попробуй ещё раз.',
+      'auth/operation-not-allowed':'Вход по email ещё не включён, напиши преподавателю.'
+    };
+    authSay(where, texts[code] || ('Не получилось: ' + (e && e.message ? e.message : 'ошибка')));
+  }
+  function authDone(where){
+    if(where==='lock'){
+      try{ sessionStorage.setItem('nh_ok','1'); }catch(e){}
+      const L=document.getElementById('lock'); if(L) L.classList.add('hidden');
+    }
+  }
+  window.nhEmailSignIn = function(where){
     if(!configured){ renderBox(); return; }
-    const provider = new firebase.auth.GoogleAuthProvider();
-    firebase.auth().signInWithPopup(provider).catch(e=>{
-      console.warn(e);
-      // На некоторых телефонах всплывающее окно блокируется — пробуем переходом
-      if(false){
-      } else {
-        renderBox('Вход не получился: ' + (e && e.message ? e.message : 'ошибка'));
-      }
-    });
+    const f = authFields(where);
+    authSay(where, 'Вхожу…');
+    firebase.auth().signInWithEmailAndPassword(f.email.trim(), f.pw)
+      .then(()=>authDone(where)).catch(e=>authError(where,e));
+  };
+  window.nhEmailRegister = function(where){
+    if(!configured){ renderBox(); return; }
+    const f = authFields(where);
+    authSay(where, 'Регистрирую…');
+    firebase.auth().createUserWithEmailAndPassword(f.email.trim(), f.pw)
+      .then(()=>authDone(where)).catch(e=>authError(where,e));
+  };
+  window.nhResetPw = function(){
+    if(!configured){ renderBox(); return; }
+    const f = authFields();
+    if(!f.email.trim()){ renderBox('Сначала введи email выше, потом нажми «Забыли пароль?»'); return; }
+    firebase.auth().sendPasswordResetEmail(f.email.trim())
+      .then(()=>renderBox('Письмо для сброса пароля отправлено на ' + f.email.trim()))
+      .catch(e=>authError(null,e));
   };
   window.nhSignOut = function(){ if(configured) firebase.auth().signOut(); };
 
@@ -564,7 +608,6 @@ const FIREBASE_CONFIG = {
     firebase.initializeApp(FIREBASE_CONFIG);
     db = firebase.firestore();
     db.enablePersistence({synchronizeTabs:true}).catch(e=>console.warn('offline cache', e));
-    firebase.auth().getRedirectResult().catch(e=>console.warn(e));
     firebase.auth().onAuthStateChanged(async u=>{
       user = u;
       if(unsub){ unsub(); unsub=null; }
