@@ -53,6 +53,7 @@ const T={
 "lock.wrong":["Неверный пароль","Wrong password","Senha incorreta"],
 "nav.home":["Главная","Home","Início"],
 "nav.dictionaries":["Словари","Dictionaries","Dicionários"],
+"nav.rating":["Рейтинг","Ranking","Ranking"],
 "nav.practice":["Практика","Practice","Prática"],
 "nav.stats":["Статистика","Statistics","Estatísticas"],
 "nav.settings":["Настройки","Settings","Ajustes"],
@@ -269,13 +270,13 @@ $('acctBtn').textContent='◎　'+tt('nav.account');
 let ds=$('dlg').querySelector('select'),cv=ds.value;ds.innerHTML=Object.keys(LANGS).map(l=>`<option value="${l}">${ln(l)}</option>`).join('');if(cv)ds.value=cv;
 $('lockLang').innerHTML=LNAMES.map(([c,n])=>`<option value="${c}" ${c===LANG?'selected':''}>${n}</option>`).join('');
 setLockMsg(lockKey);renderSwatches()}
-function setLang(l){if(LIDX[l]===undefined)return;LANG=l;localStorage.setItem('nh_lang',l);applyStatic();showPage(current);if(window.nhCloudSave)nhCloudSave()}
-const navItems=[['dictionaries','▤'],['practice','☑'],['stats','▥'],['settings','⚙']];
+function setLang(l){if(LIDX[l]===undefined)return;LANG=l;localStorage.setItem('nh_lang',l);if(window.ensureCoreDeck)ensureCoreDeck();applyStatic();showPage(current);if(window.nhCloudSave)nhCloudSave()}
+const navItems=[['dictionaries','▤'],['practice','☑'],['rating','♛'],['stats','▥'],['settings','⚙']];
 let current='dictionaries', selectedMode='typing', currentDeck='', exerciseIndex=0;
 let decks=JSON.parse(localStorage.getItem('nh_decks')||'null')||[];
 function save(){decks.forEach(d=>{if(String(d.id||'').startsWith('core'))d.words.forEach(w=>{if(w._coreKey&&w[3])coreProg[w._coreKey]=w[3]})});localStorage.setItem('nh_core_prog',JSON.stringify(coreProg));localStorage.setItem('nh_decks',JSON.stringify(decks.filter(d=>!String(d.id||'').startsWith('core'))));localStorage.setItem('nh_updated',String(Date.now()));if(window.nhCloudSave)nhCloudSave()}
 function nav(){document.getElementById('sideNav').innerHTML=navItems.map(([id,ic])=>`<button class="${current===id?'active':''}" onclick="showPage('${id}')"><span class="ico">${ic}</span>${tt('nav.'+id)}</button>`).join('');document.getElementById('mobileNav').innerHTML=navItems.map(([id,ic])=>`<button class="${current===id?'active':''}" onclick="showPage('${id}')"><span>${ic}</span>${tt('nav.'+id)}</button>`).join('')}
-function showPage(id){current=id;nav();document.getElementById('pageTitle').textContent=tt('nav.'+id);let v=document.getElementById('view');({dictionaries:dictionaryPage,practice:practicePage,stats:statsPage,settings:settingsPage})[id](v)}
+function showPage(id){current=id;nav();document.getElementById('pageTitle').textContent=tt('nav.'+id);let v=document.getElementById('view');({dictionaries:dictionaryPage,practice:practicePage,rating:ratingPage,stats:statsPage,settings:settingsPage})[id](v)}
 function home(v){let all=decks.flatMap(d=>d.words),L=all.filter(learned).length,T=totals(3650),langs={};decks.forEach(d=>{let g=langs[d.lang]=langs[d.lang]||{n:0,l:0};g.n+=d.words.length;g.l+=d.words.filter(learned).length});
 v.innerHTML=`<div class="grid stats">${[['▤',all.length,tt('st.total')],['♧',L,tt('st.learned')],['◎',T.a?Math.round(T.c/T.a*100)+'%':'—',tt('st.acc')],['♨',streak(),tt('st.streak')]].map(([ic,n,t])=>`<div class="stat"><span class="bigico">${ic}</span><div><strong>${n}</strong><span class="muted">${t}</span></div></div>`).join('')}</div>
 <div class="grid two"><div class="panel"><h2>${tt('home.today')}</h2><p class="muted">${tt('home.due')} <b>${all.filter(isDue).length}</b> · ${tt('home.new')} <b>${all.filter(isNew).length}</b> · ${tt('home.answers')} ${log[dstr(0)]?.a||0}</p><div class="actions"><button class="btn" onclick="startPractice('mixed','all')">${tt('home.smart')}</button><button class="btn secondary" onclick="showPage('dictionaries')">${tt('home.add')}</button></div></div><div class="panel"><h2>${tt('home.langprog')}</h2>${Object.entries(langs).filter(([,g])=>g.n).map(([n,g])=>row(ln(n),Math.round(g.l/g.n*100))).join('')||'<p class="muted">'+tt('home.langempty')+'</p>'}</div></div>
@@ -463,7 +464,7 @@ function corePair(){let learn=localStorage.getItem('nh_learn')||'ru',native=loca
 function coreWord(d,learn,native){let vals={ru:d[0],pt:d[1],en:d[2],ko:d[8]},ex={ru:d[5],pt:d[6],en:d[7],ko:d[9]};let note=ex[learn]+'\n'+ex[native];if(d[4])note+='\n'+d[4]+'.';let w=[vals[learn],vals[native],note];w._part=d[3];return w}
 function practiceCorePart(pi){let core=decks.find(d=>d.id==='core299');if(!core)return;let words=core.words.filter(w=>w._part===pi);let temp={id:'core-part',name:'Минимальный лексический набор · '+CORE_PARTS[pi],lang:core.lang,level:'Core',count:words.length,progress:0,words:words};let idx=decks.findIndex(d=>d.id==='core-part');if(idx>=0)decks[idx]=temp;else{decks.push(temp);idx=decks.length-1}startPractice('typing',idx)}
 function wordRow(i,w,j){let d=decks[i];return `<tr><td><b>${esc(w[0])}</b> <button class="btn soft small" onclick="speakIn(${i},decks[${i}].words[${j}][0])">🔊</button></td><td>${esc(w[1])}</td><td>${sents(i,j).map((x,k)=>`<div style="margin-bottom:5px">${esc(x)} ${k===0?`<button class="btn soft small" onclick="speakIn(${i},sents(${i},${j})[0])">🔊</button>`:''}</div>`).join('')||'—'}</td><td>${lvlHtml(w)}</td><td style="white-space:nowrap">${String(d.id||'').startsWith('core')?'':`<button class="btn soft small" onclick="editWord(${i},${j})">✎</button> <button class="btn soft small" onclick="delWord(${i},${j})">✕</button>`}</td></tr>`}
-function ensureCoreDeck(){let{learn,native}=corePair();let all=CORE299.map((d,i)=>{let w=coreWord(d,learn,native);let key=learn+'-'+native+'-'+i;if(coreProg[key])w[3]=coreProg[key];w._coreKey=key;return w});let coreDecks=CORE_PARTS.map((part,pi)=>({id:'core-part-'+pi,name:part,lang:CORE_DECK_LANG[learn],level:'Core',count:all.filter(w=>w._part===pi).length,progress:0,words:all.filter(w=>w._part===pi),corePair:learn+'-'+native}));decks=coreDecks.concat(decks.filter(d=>!String(d.id||'').startsWith('core')));return coreDecks[0]}
+function ensureCoreDeck(){let{learn,native}=corePair();let all=CORE299.map((d,i)=>{let w=coreWord(d,learn,native);let key=learn+'-'+native+'-'+i;if(coreProg[key])w[3]=coreProg[key];w._coreKey=key;return w});let coreDecks=CORE_PARTS.map((part,pi)=>({id:'core-part-'+pi,name:partName(pi),lang:CORE_DECK_LANG[learn],level:'Core',count:all.filter(w=>w._part===pi).length,progress:0,words:all.filter(w=>w._part===pi),corePair:learn+'-'+native}));decks=coreDecks.concat(decks.filter(d=>!String(d.id||'').startsWith('core')));return coreDecks[0]}
 
 /* ===== Перевод новых экранов на язык интерфейса ===== */
 function T3(ru,pt,en){return LANG==='pt'?pt:LANG==='en'?en:ru}
@@ -500,6 +501,26 @@ ov.innerHTML=`<div class="panel" style="max-width:460px;width:100%;max-height:90
 document.body.appendChild(ov)}
 function obSkip(e){e.preventDefault();localStorage.setItem('nh_onboarded','1');if(window.nhCloudSave)nhCloudSave();let o=document.getElementById('obOverlay');if(o)o.remove()}
 function obNext(){if(obStep===0&&obData.learn===obData.native){alert(T3('Изучаемый язык и твой язык должны быть разными','O idioma aprendido e o seu idioma devem ser diferentes','The language you learn and your language must be different'));return}if(obStep===1&&!obData.purpose){alert(T3('Выбери цель','Escolha um objetivo','Choose a goal'));return}if(obStep<3){obStep++;obRender();return}obData.nick=(document.getElementById('obNick').value||'').trim().slice(0,24);obData.lb=document.getElementById('obLb').checked;localStorage.setItem('nh_learn',obData.learn);localStorage.setItem('nh_native',obData.native);localStorage.setItem('nh_purpose',obData.purpose);localStorage.setItem('nh_days',obData.days);localStorage.setItem('nh_goal',obData.goal);localStorage.setItem('nh_nick',obData.nick);localStorage.setItem('nh_lb',obData.lb&&obData.nick?'1':'0');localStorage.setItem('nh_onboarded','1');ensureCoreDeck();save();if(window.nhCloudSave)nhCloudSave();lbPush();let o=document.getElementById('obOverlay');if(o)o.remove();showPage('dictionaries')}
+
+
+const CORE_PARTS_T={
+'Приветствия и вежливость':['Cumprimentos e cortesia','Greetings and politeness'],
+'Глаголы 1':['Verbos 1','Verbs 1'],'Глаголы 2':['Verbos 2','Verbs 2'],
+'Люди и семья':['Pessoas e família','People and family'],
+'Дом и повседневность':['Casa e dia a dia','Home and everyday life'],
+'Учёба и город':['Estudos e cidade','Study and city'],
+'Транспорт, время и деньги':['Transporte, tempo e dinheiro','Transport, time and money'],
+'Еда и напитки':['Comida e bebidas','Food and drinks'],
+'Одежда, природа и другое':['Roupas, natureza e mais','Clothes, nature and more'],
+'Прилагательные 1':['Adjetivos 1','Adjectives 1'],'Прилагательные 2':['Adjetivos 2','Adjectives 2'],
+'Наречия':['Advérbios','Adverbs'],'Местоимения':['Pronomes','Pronouns'],
+'Вопросные слова':['Palavras de pergunta','Question words'],
+'Служебные слова':['Palavras funcionais','Function words'],
+'Числа':['Números','Numbers'],'Дни недели':['Dias da semana','Days of the week'],
+'Месяцы':['Meses','Months']};
+function partName(pi){let ru=CORE_PARTS[pi];let t=CORE_PARTS_T[ru];if(!t)return ru;return LANG==='pt'?t[0]:LANG==='en'?t[1]:ru}
+function ratingPage(v){setTimeout(lbLoad,50);let st=lbState();let nick=localStorage.getItem('nh_nick')||'';let joined=localStorage.getItem('nh_lb')==='1';
+v.innerHTML=`<div class="panel" style="text-align:center;padding:26px 18px"><div style="font-size:34px">♛</div><h2 style="margin:6px 0">${T3('Рейтинг недели','Ranking da semana','Weekly ranking')}</h2><p class="muted">${T3('10 очков за правильный ответ. В понедельник рейтинг начинается заново — шанс стать первым есть у всех.','10 pontos por resposta certa. Na segunda-feira o ranking recomeça — todo mundo tem chance de ser o primeiro.','10 points per correct answer. The ranking restarts on Monday — everyone has a chance to be first.')}</p>${nick?`<p><strong>${esc(nick)}</strong> · ${st.pts} ${T3('очк. на этой неделе','pts nesta semana','pts this week')}</p>`:''}${joined?`<button class="btn soft small" onclick="toggleLb();showPage('rating')">${T3('Выйти из рейтинга','Sair do ranking','Leave the ranking')}</button>`:`<button class="btn" onclick="showPage('settings')">${T3('Участвовать','Participar','Join')}</button>`}</div>${lbHtml()}`}
 
 function setCoreLang(which,val){let{learn,native}=corePair();if(which==='learn')learn=val;else native=val;if(learn===native){if(which==='learn')native=learn==='pt'?'ru':'pt';else learn=native==='ru'?'pt':'ru'}localStorage.setItem('nh_learn',learn);localStorage.setItem('nh_native',native);ensureCoreDeck();save();showPage(current)}
 
